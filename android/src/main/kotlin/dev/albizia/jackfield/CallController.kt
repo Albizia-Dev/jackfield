@@ -16,6 +16,8 @@ interface CallPresentation {
     suspend fun show(call: CallEntity, incoming: Boolean)
     suspend fun update(call: CallEntity)
     suspend fun activate(call: CallEntity)
+    suspend fun setAudioRoute(callId: String, speakerOn: Boolean): String =
+        throw JackfieldFailure("unsupported")
     suspend fun end(callId: String)
 }
 
@@ -171,6 +173,12 @@ class CallController(
         expired.forEach { try { completeAction(it, false) } catch (failure: JackfieldFailure) { if (failure.code != "deadlineExceeded") throw failure } }
     }
     fun snapshot(callId: String): CallEntity? = dao.call(callId)
+    suspend fun setAudioRoute(callId: String, speakerOn: Boolean): String {
+        val call = mutex.withLock { requireCall(callId) }
+        if (call.state != "active") throw JackfieldFailure("invalidState")
+        return presentation.setAudioRoute(callId, speakerOn)
+    }
+
     fun recordError(error: Throwable) { try { dao.recordError(Wire.code(error)) } catch (_: Exception) { /* Storage may itself be unavailable. */ } }
     private fun requireCall(id: String) = dao.call(Wire.string(id)) ?: throw JackfieldFailure("invalidState")
     private companion object {
