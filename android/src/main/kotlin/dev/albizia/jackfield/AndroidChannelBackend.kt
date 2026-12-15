@@ -28,6 +28,15 @@ internal class AndroidChannelBackend(private val controller: CallController) {
                     controller.completeAction(Wire.string(data["actionId"]), Wire.bool(data["succeeded"]))
                     Wire.success()
                 }
+                "setAudioRoute" -> {
+                    val data = Wire.request(arguments, setOf("callId", "speakerOn"))
+                    Wire.success(
+                        controller.setAudioRoute(
+                            Wire.string(data["callId"]),
+                            Wire.bool(data["speakerOn"]),
+                        ),
+                    )
+                }
                 "acknowledgeEvents" -> {
                     val data = Wire.request(arguments, setOf("eventIds"))
                     val ids = data["eventIds"] as? List<*> ?: Wire.fail()
@@ -46,6 +55,6 @@ internal class AndroidChannelBackend(private val controller: CallController) {
     }
     companion object {
         val queries = setOf("capabilities", "diagnostics")
-        val methods = queries + setOf("initialize", "pushTokens", "reportIncomingCall", "startOutgoingCall", "updateCall", "endCall", "completeAction", "acknowledgeEvents")
+        val methods = queries + setOf("initialize", "pushTokens", "reportIncomingCall", "startOutgoingCall", "updateCall", "endCall", "completeAction", "setAudioRoute", "acknowledgeEvents")
     }
 }

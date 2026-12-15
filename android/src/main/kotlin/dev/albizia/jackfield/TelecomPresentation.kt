@@ -6,13 +6,16 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
 import android.telecom.DisconnectCause
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.telecom.CallAttributesCompat
 import androidx.core.telecom.CallControlResult
+import androidx.core.telecom.CallEndpointCompat
 import androidx.core.telecom.CallControlScope
 import androidx.core.telecom.CallsManager
 import dev.albizia.jackfield.store.CallEntity
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.ConcurrentHashMap
 
 /** Core-Telecom sessions plus the mandatory CallStyle notification, with explicit fallback. */
@@ -102,6 +105,48 @@ internal class TelecomPresentation(
             if (result !is CallControlResult.Success) throw JackfieldFailure("temporarilyUnavailable")
         }
     }
+    override suspend fun setAudioRoute(callId: String, speakerOn: Boolean): String {
+        val control = controls[callId] ?: throw JackfieldFailure("temporarilyUnavailable")
+        val endpoint = withTimeoutOrNull(3000) {
+            control.availableEndpoints.first { endpoints ->
+                endpoints.any {
+                    if (speakerOn) it.type == CallEndpointCompat.TYPE_SPEAKER
+                    else it.type in setOf(
+                        CallEndpointCompat.TYPE_BLUETOOTH,
+                        CallEndpointCompat.TYPE_WIRED_HEADSET,
+                        CallEndpointCompat.TYPE_EARPIECE,
+                    )
+                }
+            }.let { endpoints ->
+                val preferredTypes = if (speakerOn) {
+                    listOf(CallEndpointCompat.TYPE_SPEAKER)
+                } else {
+                    listOf(
+                        CallEndpointCompat.TYPE_BLUETOOTH,
+                        CallEndpointCompat.TYPE_WIRED_HEADSET,
+                        CallEndpointCompat.TYPE_EARPIECE,
+                    )
+                }
+                preferredTypes.firstNotNullOfOrNull { type ->
+                    endpoints.firstOrNull { it.type == type }
+                }
+            }
+        } ?: throw JackfieldFailure("temporarilyUnavailable")
+        val request = control.requestEndpointChange(endpoint)
+        if (request !is CallControlResult.Success) {
+            throw JackfieldFailure("temporarilyUnavailable")
+        }
+        val activeEndpoint = withTimeoutOrNull(3000) {
+            control.currentCallEndpoint.first { it.identifier == endpoint.identifier }
+        } ?: throw JackfieldFailure("temporarilyUnavailable")
+        Log.i(
+            "JackfieldCallFlow",
+            "stage=telecom.audio_route callId=$callId requestedSpeaker=$speakerOn " +
+                "activeType=${activeEndpoint.type} endpoint=${activeEndpoint.name}",
+        )
+        return activeEndpoint.name.toString()
+    }
+
     override suspend fun end(callId: String) {
         Log.i(TAG, "stage=telecom.presentation_end callId=$callId hasControl=${controls.containsKey(callId)}")
         notifications.end(callId)
