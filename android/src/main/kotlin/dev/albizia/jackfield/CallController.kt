@@ -175,7 +175,10 @@ class CallController(
     fun snapshot(callId: String): CallEntity? = dao.call(callId)
     suspend fun setAudioRoute(callId: String, speakerOn: Boolean): String {
         val call = mutex.withLock { requireCall(callId) }
-        if (call.state != "active") throw JackfieldFailure("invalidState")
+        // Outgoing calls remain connecting; Telecom endpoint availability is checked by the presentation.
+        if (call.state !in setOf("connecting", "active")) {
+            throw JackfieldFailure("invalidState")
+        }
         return presentation.setAudioRoute(callId, speakerOn)
     }
 

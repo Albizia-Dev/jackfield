@@ -21,6 +21,7 @@ class CallControllerTest {
     private lateinit var controller: CallController
     private val shown = mutableListOf<String>()
     private val ended = mutableListOf<String>()
+    private val audioRoutes = mutableListOf<Pair<String, Boolean>>()
     private val emitted = mutableListOf<Map<String, Any?>>()
     private var onPresentationEnd: suspend (String) -> Unit = {}
     private var now = 1000L
@@ -35,6 +36,10 @@ class CallControllerTest {
             override suspend fun show(call: CallEntity, incoming: Boolean) { shown.add(call.callId) }
             override suspend fun update(call: CallEntity) {}
             override suspend fun activate(call: CallEntity) {}
+            override suspend fun setAudioRoute(callId: String, speakerOn: Boolean): String {
+                audioRoutes.add(callId to speakerOn)
+                return if (speakerOn) "speaker" else "earpiece"
+            }
             override suspend fun end(callId: String) {
                 ended.add(callId)
                 onPresentationEnd(callId)
@@ -63,6 +68,40 @@ class CallControllerTest {
         assertEquals(true, (db.events().call("call-1")!!.toWire()["actionReceipts"] as List<*>).let { (it.single() as Map<*, *>)["succeeded"] })
         controller.acknowledgeEvents(listOf("event-1"))
         assertEquals(1, db.events().pendingHttp().size)
+    }
+
+    @Test fun `audio route is allowed for connecting outgoing calls`() = runTest {
+        controller.startOutgoing(
+            mapOf(
+                "version" to 1,
+                "callId" to "call-1",
+                "callee" to mapOf("id" to "peer-1", "displayName" to "Caller"),
+                "media" to "audio",
+            ),
+        )
+
+        assertEquals("speaker", controller.setAudioRoute("call-1", true))
+        assertEquals(listOf("call-1" to true), audioRoutes)
+    }
+
+    @Test fun `audio route is rejected for ringing and ended calls`() = runTest {
+        controller.reportIncoming(incoming)
+        assertEquals(
+            "invalidState",
+            assertFailsWith<JackfieldFailure> {
+                controller.setAudioRoute("call-1", true)
+            }.code,
+        )
+
+        controller.eventListener = null
+        controller.endCall("call-1", "local")
+        assertEquals(
+            "invalidState",
+            assertFailsWith<JackfieldFailure> {
+                controller.setAudioRoute("call-1", true)
+            }.code,
+        )
+        assertTrue(audioRoutes.isEmpty())
     }
 
     @Test fun `HTTP scheduler failure never suppresses committed Flutter event or call action`() = runTest {
