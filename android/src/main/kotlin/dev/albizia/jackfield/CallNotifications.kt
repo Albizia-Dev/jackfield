@@ -44,8 +44,9 @@ internal class CallNotifications(private val context: Context) {
             val builder = NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(android.R.drawable.sym_call_incoming)
                 .setContentTitle(callerName)
-                .setContentText(if (incoming) "Incoming call" else if (state == "connecting") "Connecting" else "Call in progress")
+                .setContentText(if (incoming) "Входящий звонок" else if (state == "connecting") "Соединение" else "Идёт разговор")
                 .setCategory(NotificationCompat.CATEGORY_CALL).setOngoing(true).setStyle(style)
+                .setContentIntent(openCallPendingIntent(context, callId))
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPriority(NotificationCompat.PRIORITY_HIGH)
             val notificationManager = context.getSystemService(NotificationManager::class.java)
             if (incoming && (Build.VERSION.SDK_INT < 34 || notificationManager.canUseFullScreenIntent())) {
@@ -67,6 +68,26 @@ internal class CallNotifications(private val context: Context) {
             }
             return builder.build()
         }
+        private fun openCallPendingIntent(context: Context, callId: String): PendingIntent {
+            val intent = Intent(Intent.ACTION_VIEW, callUri(callId, "call")).apply {
+                setPackage(context.packageName)
+                putExtra("callId", callId)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            return PendingIntent.getActivity(
+                context,
+                notificationId(callId),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        private fun callUri(callId: String, authority: String): Uri = Uri.Builder()
+            .scheme("jackfield")
+            .authority(authority)
+            .appendPath(callId)
+            .build()
+
         private fun action(context: Context, callId: String, action: String): PendingIntent {
             if (action in setOf("answer", "reject", "end")) {
                 val intent = Intent(context, JackfieldAnswerActivity::class.java).apply {
